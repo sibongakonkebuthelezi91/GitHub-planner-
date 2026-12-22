@@ -68,6 +68,13 @@ export interface SprintMilestone {
   description: string;
 }
 
+export interface SprintTask {
+  id: string;
+  title: string;
+  points: number;
+  completed: boolean;
+}
+
 export interface SprintItem {
   id: string;
   name: string;
@@ -80,6 +87,9 @@ export interface SprintItem {
   completedPoints: number;
   openTasks: number;
   owner: string;
+  repositoryId: string;
+  repositoryName: string;
+  tasks: SprintTask[];
 }
 
 export interface SprintSummaryCard {
@@ -88,6 +98,13 @@ export interface SprintSummaryCard {
   value: string;
   detail: string;
   accent: 'indigo' | 'emerald' | 'amber';
+}
+
+export interface RepositoryDoc {
+  id: string;
+  title: string;
+  content: string;
+  addedAt: string;
 }
 
 export interface RepositoryItem {
@@ -99,6 +116,7 @@ export interface RepositoryItem {
   defaultBranch: string;
   status: HealthStatus;
   hasDocs: boolean;
+  docs?: RepositoryDoc[];
   openPrs: number;
   openIssues: number;
   containersCount: number;

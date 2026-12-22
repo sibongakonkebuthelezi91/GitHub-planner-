@@ -1,15 +1,101 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import {
+  extractEventBranch,
+  plannerLogger,
+  runPlannerAgentForEvent,
+} from '../agents/plannerAgent.js';
+import {
   createWebhookEndpoint,
   deleteWebhookEndpoint,
   getWebhooksData,
+  recordAgentRun,
   recordWebhookDelivery,
   toggleAlertRule,
   toggleWebhookEndpoint,
 } from '../data/store.js';
 
 const router = Router();
+
+const AGENT_TRIGGER_EVENTS = new Set(['push', 'pull_request', 'issues']);
+
+function buildAgentWorkflowTitle(event: string, payload: Record<string, unknown>): string {
+  if (event === 'push') {
+    const commits = Array.isArray(payload.commits) ? payload.commits.length : 0;
+    return `Analyze push (${commits} commit${commits === 1 ? '' : 's'})`;
+  }
+  if (event === 'pull_request') {
+    const action = typeof payload.action === 'string' ? payload.action : 'updated';
+    const pr = payload.pull_request as Record<string, unknown> | undefined;
+    const number = typeof payload.number === 'number' ? payload.number : pr?.number;
+    const suffix = typeof number === 'number' ? ` #${number}` : '';
+    return `Analyze pull request${suffix} (${action})`;
+  }
+  if (event === 'issues') {
+    const action = typeof payload.action === 'string' ? payload.action : 'updated';
+    const issue = payload.issue as Record<string, unknown> | undefined;
+    const number = typeof issue?.number === 'number' ? issue.number : undefined;
+    const suffix = typeof number === 'number' ? ` #${number}` : '';
+    return `Analyze issue${suffix} (${action})`;
+  }
+  return `Analyze ${event}`;
+}
+
+function triggerPlannerAgentAsync(
+  event: string,
+  deliveryId: string,
+  repo: string,
+  payload: Record<string, unknown>,
+) {
+  const workflow = buildAgentWorkflowTitle(event, payload);
+  const branch = extractEventBranch(event, payload);
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+
+  if (!apiKey) {
+    recordAgentRun({
+      id: `run-${deliveryId.slice(0, 8)}`,
+      agent: 'agent-runner',
+      workflow,
+      repo,
+      branch,
+      status: 'Partial',
+      durationMs: 0,
+      tokensUsed: '0',
+      summary: 'Skipped AI analysis: OPENAI_API_KEY is not configured in backend/.env.',
+    });
+    return;
+  }
+
+  void runPlannerAgentForEvent(event, payload)
+    .then((result) => {
+      recordAgentRun({
+        id: `run-${deliveryId.slice(0, 8)}`,
+        agent: 'agent-runner',
+        workflow,
+        repo,
+        branch,
+        status: result.status,
+        durationMs: result.durationMs,
+        tokensUsed: result.tokensUsed ?? '0',
+        summary: result.summary,
+      });
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      plannerLogger.error('Unhandled agent trigger error', { event, deliveryId, err: message });
+      recordAgentRun({
+        id: `run-${deliveryId.slice(0, 8)}`,
+        agent: 'agent-runner',
+        workflow,
+        repo,
+        branch,
+        status: 'Failed',
+        durationMs: 0,
+        tokensUsed: '0',
+        summary: `Unexpected agent error: ${message}`,
+      });
+    });
+}
 
 function verifyGitHubSignature(
   rawBody: Buffer,
@@ -139,11 +225,13 @@ router.post('/github', (req, res) => {
     payload = req.body as Record<string, unknown>;
   }
 
+  const repo = extractRepoName(payload);
+
   recordWebhookDelivery({
     id: deliveryHeader,
     event: eventName,
     endpoint: '/api/webhooks/github',
-    repo: extractRepoName(payload),
+    repo,
     status: 200,
     latency: performance.now() - startedAt,
     payloadPreview: buildPayloadPreview(event, deliveryId, payload),
@@ -155,6 +243,10 @@ router.post('/github', (req, res) => {
   }
 
   res.json({ ok: true, event, deliveryId });
+
+  if (AGENT_TRIGGER_EVENTS.has(event)) {
+    triggerPlannerAgentAsync(event, deliveryId, repo, payload);
+  }
 });
 
 router.post('/', (req, res) => {

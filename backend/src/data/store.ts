@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
 import type {
+  AgentRun,
+  AgentRunStatus,
   AppDatabase,
   EnvScope,
   EnvVariable,
   PipelineStage,
   RepoProtocol,
+  RepositoryDoc,
   RepositoryItem,
+  SprintItem,
   SprintSummaryCard,
   WebhookEndpoint,
   WebhookEventLog,
@@ -237,6 +241,16 @@ const state: AppDatabase = {
       completedPoints: 36,
       openTasks: 48,
       owner: 'Sibongakonke B.',
+      repositoryId: 'repo-core',
+      repositoryName: 'planner-core',
+      tasks: [
+        { id: 'task-14-1', title: 'Cap vector worker queue batch size & add backpressure', points: 13, completed: true },
+        { id: 'task-14-2', title: 'Expose p95 latency metrics on /api/dashboard', points: 13, completed: true },
+        { id: 'task-14-3', title: 'Verify GitHub webhook HMAC-SHA256 signature flow', points: 10, completed: true },
+        { id: 'task-14-4', title: 'Add retry backoff for degraded rag-pipeline embeds', points: 20, completed: false },
+        { id: 'task-14-5', title: 'Wire VoltAgent run summaries into repository drawer', points: 15, completed: false },
+        { id: 'task-14-6', title: 'Finalize sprint burndown telemetry snapshot job', points: 13, completed: false },
+      ],
     },
     {
       id: 'sprint-15',
@@ -250,6 +264,15 @@ const state: AppDatabase = {
       completedPoints: 8,
       openTasks: 29,
       owner: 'Thabo M.',
+      repositoryId: 'repo-core',
+      repositoryName: 'planner-core',
+      tasks: [
+        { id: 'task-15-1', title: 'Draft multi-repo alert routing specification', points: 8, completed: true },
+        { id: 'task-15-2', title: 'Implement dead-letter retry queue for failed webhooks', points: 21, completed: false },
+        { id: 'task-15-3', title: 'Add per-repo webhook secret verification overrides', points: 17, completed: false },
+        { id: 'task-15-4', title: 'Tag private beta release candidates and changelog', points: 15, completed: false },
+        { id: 'task-15-5', title: 'Run end-to-end webhook replay smoke tests', points: 15, completed: false },
+      ],
     },
     {
       id: 'sprint-16',
@@ -263,6 +286,14 @@ const state: AppDatabase = {
       completedPoints: 0,
       openTasks: 24,
       owner: 'Naledi K.',
+      repositoryId: 'repo-web',
+      repositoryName: 'planner-web',
+      tasks: [
+        { id: 'task-16-1', title: 'Polish responsive drawer gestures on mobile viewports', points: 18, completed: false },
+        { id: 'task-16-2', title: 'Lock obsidian design tokens and contrast audit', points: 18, completed: false },
+        { id: 'task-16-3', title: 'Improve keyboard navigation across calendar views', points: 16, completed: false },
+        { id: 'task-16-4', title: 'Benchmark RAG recall@10 query filtering UI', points: 20, completed: false },
+      ],
     },
     {
       id: 'sprint-17',
@@ -276,6 +307,14 @@ const state: AppDatabase = {
       completedPoints: 0,
       openTasks: 19,
       owner: 'Sibongakonke B.',
+      repositoryId: 'repo-rag',
+      repositoryName: 'rag-pipeline',
+      tasks: [
+        { id: 'task-17-1', title: 'Load test concurrent embedding workers at 5x peak', points: 20, completed: false },
+        { id: 'task-17-2', title: 'Add structured audit logs for document ingestion', points: 16, completed: false },
+        { id: 'task-17-3', title: 'Automate Google Drive OAuth refresh alert checks', points: 16, completed: false },
+        { id: 'task-17-4', title: 'Package beta partner evaluation checklist', points: 16, completed: false },
+      ],
     },
     {
       id: 'sprint-18',
@@ -289,6 +328,13 @@ const state: AppDatabase = {
       completedPoints: 0,
       openTasks: 11,
       owner: 'Sibongakonke B.',
+      repositoryId: 'repo-infra',
+      repositoryName: 'infra-manifests',
+      tasks: [
+        { id: 'task-18-1', title: 'Write zero-downtime pgvector migration runbook', points: 14, completed: false },
+        { id: 'task-18-2', title: 'Validate staging-to-prod Terraform plan diff', points: 14, completed: false },
+        { id: 'task-18-3', title: 'Publish GA rollout notes and on-call escalation guide', points: 12, completed: false },
+      ],
     },
   ],
   milestones: [
@@ -887,6 +933,51 @@ function parseRepoUrl(rawUrl: string): { owner: string; name: string; protocol: 
   };
 }
 
+export interface RecordAgentRunInput {
+  id?: string;
+  agent?: string;
+  workflow: string;
+  repo?: string;
+  branch?: string;
+  status: 'Succeeded' | 'Partial' | 'Failed';
+  durationMs: number;
+  tokensUsed?: string;
+  time?: string;
+  summary: string;
+}
+
+const AGENT_STATUS_MAP: Record<RecordAgentRunInput['status'], AgentRunStatus> = {
+  Succeeded: 'completed',
+  Partial: 'warning',
+  Failed: 'failed',
+};
+
+function formatDurationMs(durationMs: number): string {
+  const safeMs = Math.max(0, Math.round(durationMs));
+  if (safeMs < 1000) {
+    return `${safeMs}ms`;
+  }
+  return `${(safeMs / 1000).toFixed(1)}s`;
+}
+
+export function recordAgentRun(input: RecordAgentRunInput): AgentRun {
+  const entry: AgentRun = {
+    id: input.id?.trim() || `run-${crypto.randomUUID().slice(0, 8)}`,
+    agent: input.agent?.trim() || 'agent-runner',
+    workflow: input.workflow,
+    repo: input.repo?.trim() || 'github',
+    branch: input.branch?.trim() || 'main',
+    status: AGENT_STATUS_MAP[input.status],
+    duration: formatDurationMs(input.durationMs),
+    tokensUsed: input.tokensUsed ?? '0',
+    timestamp: input.time ?? formatTimeHHMMSS(),
+    summary: input.summary,
+  };
+
+  state.agentRuns.unshift(entry);
+  return entry;
+}
+
 export function getDashboardData() {
   const healthyContainers = state.containers.filter((c) => c.status === 'healthy').length;
   const degradedList = state.containers.filter((c) => c.status !== 'healthy');
@@ -917,45 +1008,167 @@ export function getDashboardData() {
   };
 }
 
-export function getSprintsData() {
-  const totalOpenTasks = state.sprints.reduce((acc, s) => acc + s.openTasks, 0);
-  const totalPoints = state.sprints.reduce((acc, s) => acc + s.totalPoints, 0);
-  const completedPoints = state.sprints.reduce((acc, s) => acc + s.completedPoints, 0);
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function formatShortIsoDate(iso: string): string {
+  const [, month, day] = iso.split('-').map(Number);
+  if (!month || !day || month < 1 || month > 12) return iso;
+  return `${day} ${SHORT_MONTHS[month - 1]}`;
+}
+
+export function formatSprintDisplayRange(startDate: string, endDate: string): string {
+  return `${formatShortIsoDate(startDate)} – ${formatShortIsoDate(endDate)}`;
+}
+
+export function getSprints(repositoryId?: string): SprintItem[] {
+  const trimmed = repositoryId?.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'all') {
+    return state.sprints;
+  }
+  return state.sprints.filter((sprint) => sprint.repositoryId === trimmed);
+}
+
+export function replaceSprintsForRepository(
+  repositoryId: string,
+  newSprints: SprintItem[],
+): SprintItem[] {
+  const remaining = state.sprints.filter((sprint) => sprint.repositoryId !== repositoryId);
+  state.sprints = [...remaining, ...newSprints].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate),
+  );
+  return newSprints;
+}
+
+export function addSprints(newSprints: SprintItem[]): SprintItem[] {
+  state.sprints = [...state.sprints, ...newSprints].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate),
+  );
+  return newSprints;
+}
+
+export function toggleSprintTask(
+  sprintId: string,
+  taskId: string,
+  completed?: boolean,
+): { sprint: SprintItem; task: SprintItem['tasks'][number] } | null {
+  const sprint = state.sprints.find((s) => s.id === sprintId);
+  if (!sprint) return null;
+
+  const task = sprint.tasks.find((t) => t.id === taskId);
+  if (!task) return null;
+
+  task.completed = typeof completed === 'boolean' ? completed : !task.completed;
+
+  const totalPoints = sprint.tasks.reduce((sum, t) => sum + t.points, 0);
+  const completedPoints = sprint.tasks
+    .filter((t) => t.completed)
+    .reduce((sum, t) => sum + t.points, 0);
+  const openTasks = sprint.tasks.filter((t) => !t.completed).length;
+
+  sprint.totalPoints = totalPoints;
+  sprint.completedPoints = completedPoints;
+  sprint.openTasks = openTasks;
+
+  if (sprint.tasks.length > 0 && openTasks === 0) {
+    sprint.status = 'completed';
+  } else if (sprint.status === 'completed' && openTasks > 0) {
+    sprint.status = 'active';
+  }
+
+  return { sprint, task };
+}
+
+export function getSprintsData(repositoryId?: string) {
+  const trimmedRepoId =
+    repositoryId?.trim() && repositoryId.trim().toLowerCase() !== 'all'
+      ? repositoryId.trim()
+      : undefined;
+
+  const sprints = getSprints(trimmedRepoId);
+  const sprintIds = new Set(sprints.map((s) => s.id));
+  const milestones = trimmedRepoId
+    ? state.milestones.filter((ms) => sprintIds.has(ms.sprintId))
+    : state.milestones;
+
+  const totalOpenTasks = sprints.reduce((acc, s) => acc + s.openTasks, 0);
+  const totalPoints = sprints.reduce((acc, s) => acc + s.totalPoints, 0);
+  const completedPoints = sprints.reduce((acc, s) => acc + s.completedPoints, 0);
   const completionPct = Math.round((completedPoints / Math.max(totalPoints, 1)) * 100);
+  const activeSprint = sprints.find((s) => s.status === 'active') ?? sprints[0];
+  const nextMilestone = milestones[0];
+
+  const projectsMap = new Map<string, string>();
+  for (const s of state.sprints) {
+    projectsMap.set(s.repositoryId, s.repositoryName);
+  }
+  const projects = Array.from(projectsMap.entries()).map(([id, name]) => ({ id, name }));
+
+  const defaultStart = '2026-12-14';
+  const defaultEnd = '2027-02-14';
+  const allStarts = sprints.map((s) => s.startDate);
+  const allEnds = sprints.map((s) => s.endDate);
+  const windowStart =
+    sprints.length === 0
+      ? defaultStart
+      : trimmedRepoId
+        ? [...allStarts].sort()[0]
+        : [defaultStart, ...allStarts].sort()[0];
+  const windowEnd =
+    sprints.length === 0
+      ? defaultEnd
+      : trimmedRepoId
+        ? [...allEnds].sort()[allEnds.length - 1]
+        : [defaultEnd, ...allEnds].sort().at(-1) ?? defaultEnd;
 
   const summaryCards: SprintSummaryCard[] = [
     {
       id: 'sum-active',
       label: 'Active sprint velocity',
-      value: '36 / 84 pts',
-      detail: 'Sprint 14 is on Day 6 of 10 · 48 open tasks remaining',
+      value: activeSprint
+        ? `${activeSprint.completedPoints} / ${activeSprint.totalPoints} pts`
+        : '0 / 0 pts',
+      detail: activeSprint
+        ? `${activeSprint.name} (${activeSprint.repositoryName}) · ${activeSprint.openTasks} open tasks`
+        : 'No sprints scheduled for this filter yet',
       accent: 'indigo',
     },
     {
       id: 'sum-roadmap',
       label: 'Roadmap completion',
       value: `${completionPct}%`,
-      detail: `${completedPoints} of ${totalPoints} story points shipped across 5 sprints`,
+      detail: `${completedPoints} of ${totalPoints} story points across ${sprints.length} ${sprints.length === 1 ? 'sprint' : 'sprints'}`,
       accent: 'emerald',
     },
     {
       id: 'sum-milestone',
       label: 'Next milestone',
-      value: 'Beta cut · 9 Jan',
-      detail: `20 days away · ${totalOpenTasks} tasks scheduled through Launch`,
+      value: nextMilestone ? `${nextMilestone.label} · ${nextMilestone.displayDate}` : 'No milestones',
+      detail: `${totalOpenTasks} open tasks scheduled in current view`,
       accent: 'amber',
     },
   ];
 
   return {
-    windowStart: '2026-12-14',
-    windowEnd: '2027-02-14',
+    windowStart,
+    windowEnd,
     todayDate: '2026-12-20',
     todayLabel: 'Today · 20 Dec',
-    sprints: state.sprints,
-    milestones: state.milestones,
+    selectedRepositoryId: trimmedRepoId ?? null,
+    projects,
+    sprints,
+    milestones,
     summaryCards,
   };
+}
+
+function matchesRepository(entryRepo: string, repo: RepositoryItem): boolean {
+  const normalized = entryRepo.trim().toLowerCase();
+  const shortName = repo.name.trim().toLowerCase();
+  const fullName = `${repo.owner}/${repo.name}`.trim().toLowerCase();
+  return normalized === shortName || normalized === fullName;
 }
 
 export function getRepositoriesData() {
@@ -965,6 +1178,80 @@ export function getRepositoriesData() {
     containers: state.containers,
     lastGlobalSync: state.meta.lastGlobalSync,
   };
+}
+
+export function getRepositoryById(id: string) {
+  const repository = state.repositories.find((r) => r.id === id);
+  if (!repository) return null;
+
+  const docs = repository.docs ?? [];
+  const agentRuns = state.agentRuns.filter((run) => matchesRepository(run.repo, repository));
+  const deliveries = state.webhookEvents.filter((evt) => matchesRepository(evt.repo, repository));
+
+  return {
+    repository,
+    docs,
+    agentRuns,
+    deliveries,
+  };
+}
+
+export function addDocumentToRepository(
+  repoId: string,
+  input: { title: string; content: string },
+): { repository: RepositoryItem; doc: RepositoryDoc } | null {
+  const repository = state.repositories.find((r) => r.id === repoId);
+  if (!repository) return null;
+
+  const doc: RepositoryDoc = {
+    id: `doc-${crypto.randomUUID().slice(0, 8)}`,
+    title: input.title.trim(),
+    content: input.content.trim(),
+    addedAt: new Date().toISOString(),
+  };
+
+  if (!repository.docs) {
+    repository.docs = [];
+  }
+  repository.docs.unshift(doc);
+  repository.hasDocs = true;
+  if (repository.status === 'degraded') {
+    repository.status = 'healthy';
+  }
+  repository.lastSynced = 'Just now';
+
+  const estimatedChunks = Math.max(1, Math.ceil(doc.content.length / 400));
+  const existingSource = state.documentSources.find((src) => src.linkedRepoId === repository.id);
+
+  if (existingSource) {
+    existingSource.name = existingSource.name.includes('/')
+      ? existingSource.name
+      : `${repository.name} / docs`;
+    existingSource.location = existingSource.location.endsWith('/docs')
+      ? existingSource.location
+      : `${repository.owner}/${repository.name}/docs`;
+    existingSource.docsCount += 1;
+    existingSource.chunks += estimatedChunks;
+    existingSource.status = 'indexed';
+    existingSource.warning = undefined;
+    existingSource.lastIndexed = 'Just now';
+  } else {
+    state.documentSources.unshift({
+      id: `src-${crypto.randomUUID().slice(0, 8)}`,
+      name: `${repository.name} / docs`,
+      type: 'GitHub Repo',
+      location: `${repository.owner}/${repository.name}/docs`,
+      chunks: estimatedChunks,
+      docsCount: 1,
+      status: 'indexed',
+      lastIndexed: 'Just now',
+      linkedRepoId: repository.id,
+    });
+  }
+
+  state.meta.docsIndexed += 1;
+
+  return { repository, doc };
 }
 
 export function addRepository(input: { url: string; hasDocs: boolean; defaultBranch?: string }): RepositoryItem {
