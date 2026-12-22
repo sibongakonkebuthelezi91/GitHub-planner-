@@ -5,7 +5,7 @@ export type RepoProtocol = 'https' | 'ssh';
 export type SourceStatus = 'indexed' | 'syncing' | 'needs_docs' | 'disconnected';
 export type WebhookDeliveryStatus = 'delivered' | 'failed';
 export type EnvScope = 'Global' | 'Project';
-
+// testing 
 export interface KpiSummary {
   sprintName: string;
   sprintDay: number;
@@ -64,6 +64,7 @@ export interface SprintMilestone {
   displayDate: string; // e.g. "9 Jan"
   sprintId: string;
   lane: 0 | 1; // staggered lane above/below to avoid overlap
+  
   description: string;
 }
 
