@@ -10,6 +10,7 @@ import { SettingsView } from './views/SettingsView';
 
 export function App() {
   const [activeNav, setActiveNav] = useState<NavKey>('dashboard');
+  const [sprintRepoFilter, setSprintRepoFilter] = useState<string>('all');
   const [apiOnline, setApiOnline] = useState(false);
 
   useEffect(() => {
@@ -30,14 +31,25 @@ export function App() {
     };
   }, []);
 
+  const handleOpenProjectSprints = (repositoryId: string) => {
+    setSprintRepoFilter(repositoryId);
+    setActiveNav('sprints');
+  };
+
   const renderView = () => {
     switch (activeNav) {
       case 'dashboard':
         return <DashboardView />;
       case 'sprints':
-        return <SprintCalendarView />;
+        return (
+          <SprintCalendarView
+            initialRepositoryId={sprintRepoFilter}
+            onRepositoryFilterChange={setSprintRepoFilter}
+            onOpenRepositories={() => setActiveNav('repositories')}
+          />
+        );
       case 'repositories':
-        return <RepositoriesView />;
+        return <RepositoriesView onOpenSprints={handleOpenProjectSprints} />;
       case 'rag':
         return <RagView />;
       case 'webhooks':

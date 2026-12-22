@@ -84,6 +84,13 @@ export interface SprintMilestone {
   description: string;
 }
 
+export interface SprintTask {
+  id: string;
+  title: string;
+  points: number;
+  completed: boolean;
+}
+
 export interface SprintItem {
   id: string;
   name: string;
@@ -96,6 +103,9 @@ export interface SprintItem {
   completedPoints: number;
   openTasks: number;
   owner: string;
+  repositoryId: string;
+  repositoryName: string;
+  tasks: SprintTask[];
 }
 
 export interface SprintSummaryCard {
@@ -111,9 +121,23 @@ export interface SprintsResponse {
   windowEnd: string;
   todayDate: string;
   todayLabel: string;
+  selectedRepositoryId?: string | null;
+  projects?: Array<{ id: string; name: string }>;
   sprints: SprintItem[];
   milestones: SprintMilestone[];
   summaryCards: SprintSummaryCard[];
+}
+
+export interface GenerateSprintsResponse {
+  repositoryId: string;
+  sprints: SprintItem[];
+}
+
+export interface RepositoryDoc {
+  id: string;
+  title: string;
+  content: string;
+  addedAt: string;
 }
 
 export interface RepositoryItem {
@@ -125,11 +149,19 @@ export interface RepositoryItem {
   defaultBranch: string;
   status: HealthStatus;
   hasDocs: boolean;
+  docs?: RepositoryDoc[];
   openPrs: number;
   openIssues: number;
   containersCount: number;
   lastSynced: string;
   language: string;
+}
+
+export interface RepositoryDetailResponse {
+  repository: RepositoryItem;
+  docs: RepositoryDoc[];
+  agentRuns: AgentRun[];
+  deliveries: WebhookEventLog[];
 }
 
 export interface BranchStatus {

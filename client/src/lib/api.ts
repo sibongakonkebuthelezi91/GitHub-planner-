@@ -2,12 +2,18 @@ import type {
   DashboardResponse,
   EnvScope,
   EnvVariable,
+  GenerateSprintsResponse,
   IntegrationItem,
   NotificationSettings,
   RagResponse,
   RepositoriesResponse,
+  RepositoryDetailResponse,
+  RepositoryDoc,
+  RepositoryItem,
   SettingsResponse,
+  SprintItem,
   SprintsResponse,
+  SprintTask,
   WebhookEndpoint,
   WebhooksResponse,
 } from '../types';
@@ -38,15 +44,52 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getDashboard: () => request<DashboardResponse>('/api/dashboard'),
 
-  getSprints: () => request<SprintsResponse>('/api/sprints'),
+  getSprints: (repositoryId?: string) => {
+    const query =
+      repositoryId && repositoryId !== 'all'
+        ? `?repositoryId=${encodeURIComponent(repositoryId)}`
+        : '';
+    return request<SprintsResponse>(`/api/sprints${query}`);
+  },
 
-  getRepositories: () => request<RepositoriesResponse>('/api/repositories'),
-
-  addRepository: (payload: { url: string; hasDocs: boolean; defaultBranch?: string }) =>
-    request<RepositoriesResponse>('/api/repositories', {
+  generateSprints: (payload: {
+    repositoryId: string;
+    documentId?: string;
+    startDate?: string;
+  }) =>
+    request<GenerateSprintsResponse>('/api/sprints/generate', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  toggleSprintTask: (sprintId: string, taskId: string, completed?: boolean) =>
+    request<{ sprint: SprintItem; task: SprintTask }>(
+      `/api/sprints/${encodeURIComponent(sprintId)}/tasks/${encodeURIComponent(taskId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(typeof completed === 'boolean' ? { completed } : {}),
+      },
+    ),
+
+  getRepositories: () => request<RepositoriesResponse>('/api/repositories'),
+
+  getRepositoryById: (id: string) =>
+    request<RepositoryDetailResponse>(`/api/repositories/${encodeURIComponent(id)}`),
+
+  addRepository: (payload: { url: string; hasDocs: boolean; defaultBranch?: string }) =>
+    request<{ repository: RepositoryItem } & RepositoriesResponse>('/api/repositories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  addRepositoryDoc: (repoId: string, payload: { title: string; content: string }) =>
+    request<{ repository: RepositoryItem; doc: RepositoryDoc }>(
+      `/api/repositories/${encodeURIComponent(repoId)}/docs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   syncRepositories: () =>
     request<RepositoriesResponse>('/api/repositories/sync', {
