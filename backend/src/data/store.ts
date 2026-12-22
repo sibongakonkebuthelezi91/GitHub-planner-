@@ -1137,6 +1137,45 @@ export function reconnectDocumentSource(id: string) {
   return source;
 }
 
+export interface RecordWebhookDeliveryInput {
+  id?: string;
+  event: string;
+  endpoint?: string;
+  repo?: string;
+  status: number;
+  latency: number;
+  time?: string;
+  payloadPreview?: string;
+}
+
+function formatTimeHHMMSS(date = new Date()): string {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+  return `${hours}:${minutes}:${seconds}`;
+}
+
+export function recordWebhookDelivery(input: RecordWebhookDeliveryInput): WebhookEventLog {
+  const httpCode = input.status;
+  const deliveryStatus: WebhookEventLog['status'] =
+    httpCode >= 200 && httpCode < 400 ? 'delivered' : 'failed';
+
+  const entry: WebhookEventLog = {
+    id: input.id?.trim() || `evt-${crypto.randomUUID().slice(0, 8)}`,
+    event: input.event,
+    endpoint: input.endpoint ?? '/api/webhooks/github',
+    repo: input.repo ?? 'github',
+    status: deliveryStatus,
+    httpCode,
+    latencyMs: Math.max(0, Math.round(input.latency)),
+    timestamp: input.time ?? formatTimeHHMMSS(),
+    payloadPreview: input.payloadPreview ?? '{}',
+  };
+
+  state.webhookEvents.unshift(entry);
+  return entry;
+}
+
 export function getWebhooksData(filter: 'all' | 'delivered' | 'failed' = 'all') {
   const filteredEvents =
     filter === 'all'

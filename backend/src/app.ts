@@ -22,6 +22,7 @@ export function createApp() {
       credentials: true,
     }),
   );
+  app.post('/api/webhooks/github', express.raw({ type: 'application/json', limit: '5mb' }));
   app.use(express.json());
 
   app.get('/healthz', (_req, res) => {
